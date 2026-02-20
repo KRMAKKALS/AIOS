@@ -1,0 +1,49 @@
+# ── Core Runtime ──
+pyyaml>=6.0
+sqlite-utils>=3.35
+
+# ── AI / ML Runtime ──
+torch>=2.1.0
+torchaudio>=2.1.0
+torchvision>=0.16.0
+onnxruntime>=1.16.0
+transformers>=4.36.0
+accelerate>=0.25.0
+safetensors>=0.4.0
+sentencepiece>=0.1.99
+tokenizers>=0.15.0
+
+# ── Local LLM (llama.cpp Python bindings) ──
+llama-cpp-python>=0.2.50
+
+# ── Speech (ASR + TTS) ──
+openai-whisper>=20231117
+piper-tts>=1.2.0
+silero-vad>=4.0
+
+# ── Vector Search / Embeddings ──
+faiss-cpu>=1.7.4
+sentence-transformers>=2.2.2
+
+# ── Vision ──
+ultralytics>=8.0.200
+
+# ── Fine-Tuning (LoRA / QLoRA) ──
+peft>=0.7.0
+bitsandbytes>=0.41.0
+datasets>=2.16.0
+trl>=0.7.0
+
+# ── System / IPC ──
+grpcio>=1.60.0
+grpcio-tools>=1.60.0
+protobuf>=4.25.0
+paho-mqtt>=1.6.1
+
+# ── Utilities ──
+numpy>=1.24.0
+scipy>=1.11.0
+tqdm>=4.66.0
+requests>=2.31.0
+psutil>=5.9.0
+rich>=13.7.0

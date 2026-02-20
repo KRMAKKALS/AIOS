@@ -1,7 +1,12 @@
 import asyncio
 import logging
 import sys
-import time
+import os
+import importlib.util
+
+# ─────────────────────────────────────────────────────────────────
+# AIOS Simulator — Test the full intelligence pipeline on your PC
+# ─────────────────────────────────────────────────────────────────
 
 logging.basicConfig(
     level=logging.INFO,
@@ -10,20 +15,32 @@ logging.basicConfig(
 )
 logger = logging.getLogger("aios.simulator")
 
+# ── Helper: import from numeric-prefixed directories ──
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
-# ─────────────────────────────────────────────────────────────────
-# AIOS Simulator — Test the full intelligence pipeline on your PC
-# ─────────────────────────────────────────────────────────────────
+def load_module(module_name, file_path):
+    """Load a Python module from an arbitrary file path."""
+    full_path = os.path.join(PROJECT_ROOT, file_path.replace("/", os.sep))
+    spec = importlib.util.spec_from_file_location(module_name, full_path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
 async def main():
-    # ── Import core components ──
-    from layers._2_cognition.memory.knowledge_graph import KnowledgeGraph
-    from layers._2_cognition.agent.context_engine import ContextEngine
-    from layers._4_interface.assistant import ProactiveAssistant
-    from layers._5_evolution.self_reflection import SelfReflection
-    from layers._5_evolution.experience_buffer import ExperienceBuffer
-    from layers._3_hardware.generation.driver_oracle import DriverOracle
+    # ── Load all modules from numeric-prefixed directories ──
+    kg_mod = load_module("knowledge_graph", "layers/2_cognition/memory/knowledge_graph.py")
+    ctx_mod = load_module("context_engine", "layers/2_cognition/agent/context_engine.py")
+    assistant_mod = load_module("proactive_assistant", "layers/4_interface/assistant.py")
+    reflect_mod = load_module("self_reflection", "layers/5_evolution/self_reflection.py")
+    buffer_mod = load_module("experience_buffer", "layers/5_evolution/experience_buffer.py")
+
+    KnowledgeGraph = kg_mod.KnowledgeGraph
+    ContextEngine = ctx_mod.ContextEngine
+    ProactiveAssistant = assistant_mod.ProactiveAssistant
+    SelfReflection = reflect_mod.SelfReflection
+    ExperienceBuffer = buffer_mod.ExperienceBuffer
 
     logger.info("=" * 60)
     logger.info("   AIOS SIMULATOR — Intelligence Test Suite")
@@ -35,7 +52,6 @@ async def main():
     assistant = ProactiveAssistant(context)
     reflection = SelfReflection()
     buffer = ExperienceBuffer()
-    oracle = DriverOracle()
 
     # ═══════════════════════════════════════════════════════════
     # TEST 1: Knowledge Learning
@@ -49,10 +65,9 @@ async def main():
     knowledge.learn_fact("user", "frequently_does", "check_gpio_sensors")
     knowledge.learn_fact("user", "works_on", "jetson_orin_nano")
     knowledge.learn_pattern("morning", "check_gpio_sensors")
-    knowledge.learn_pattern("morning", "check_gpio_sensors")  # seen twice
-    knowledge.learn_pattern("morning", "check_gpio_sensors")  # seen three times
+    knowledge.learn_pattern("morning", "check_gpio_sensors")
+    knowledge.learn_pattern("morning", "check_gpio_sensors")
 
-    # Recall
     prefs = knowledge.recall("user", "prefers")
     logger.info(f"[TEST] User preferences: {prefs}")
 
@@ -66,7 +81,7 @@ async def main():
     context.update_environment("usb_dac", "NeuralAudio DAC v1")
     context.update_environment("i2c_sensor", "BME280 Temperature/Humidity")
     prompt = context.build_system_prompt()
-    logger.info(f"[TEST] Generated system prompt:\n{prompt[:500]}...")
+    logger.info(f"[TEST] Generated system prompt:\n{prompt[:600]}...")
 
     # ═══════════════════════════════════════════════════════════
     # TEST 3: Intent Classification & Fast-Path Routing
@@ -86,7 +101,7 @@ async def main():
     for text in test_inputs:
         intent = context.detect_user_intent(text)
         logger.info(f"  \"{text}\"")
-        logger.info(f"    → Intent: {intent['intent']} | Fast-path: {intent['fast_path']}")
+        logger.info(f"    -> Intent: {intent['intent']} | Fast-path: {intent['fast_path']}")
 
     # ═══════════════════════════════════════════════════════════
     # TEST 4: Implicit Learning from Conversation
@@ -119,7 +134,7 @@ async def main():
     # TEST 6: Hardware Event Handling
     # ═══════════════════════════════════════════════════════════
     logger.info("\n" + "─" * 50)
-    logger.info("TEST 6: Hardware Event → Proactive Response")
+    logger.info("TEST 6: Hardware Event -> Proactive Response")
     logger.info("─" * 50)
 
     hw_event = {
@@ -139,7 +154,6 @@ async def main():
     logger.info("TEST 7: Self-Reflection & Performance Tracking")
     logger.info("─" * 50)
 
-    # Simulate some task outcomes
     reflection.record_task("driver_generation", success=True, duration_ms=1200, retries=0)
     reflection.record_task("driver_generation", success=False, duration_ms=5000, retries=3)
     reflection.record_task("driver_generation", success=True, duration_ms=800, retries=1)

@@ -43,7 +43,15 @@ hardware:
   fallback_to_generic: true
   max_gen_attempts: 3
 
+network:
+  mode: "offline_first" # [offline_first, online, offline_only]
+  internet_fallback: true # use internet ONLY if local cache misses
+  model_auto_download: false # never auto-download in production
+  wheel_cache: "offline_cache/wheels"
+  model_cache: "offline_cache/models"
+
 installation:
   usb_auto_trigger: true
   target_disk: "auto"
   wipe_confirmation: true
+  bootstrap_on_first_boot: true
