@@ -1,0 +1,38 @@
+# AIOS System Configuration
+
+system:
+  name: "NeuralKernel"
+  version: "1.0.0-alpha"
+  platform: "nvidia-jetson-orin-nano"
+
+resources:
+  memory_limit_gb: 8
+  gpu_vram_allocation:
+    llm: 3.5
+    asr: 0.5
+    tts: 0.3
+    vision: 0.5
+    system_reserve: 3.2
+
+models:
+  primary_llm:
+    name: "Llama-3.2-3B-Q4_K_M"
+    path: "layers/2_cognition/brain/checkpoints/llama3_2_3b.gguf"
+    quantization: "INT4"
+  secondary_reasoning:
+    name: "Phi-3-mini"
+    path: "layers/2_cognition/brain/checkpoints/phi3_mini.gguf"
+  perception:
+    asr: "whisper-small-q4"
+    tts: "piper-voice-en-us"
+    vision: "yolov8n-tensorrt"
+
+evolution:
+  training_schedule: "daily 02:00"
+  learning_rate_adapter: 1e-4
+  experience_buffer_size: 10000 # entries
+
+hardware:
+  driver_generation_allowed: true
+  sandboxed_test_mode: true
+  fallback_to_generic: true

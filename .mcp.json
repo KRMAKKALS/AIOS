@@ -1,0 +1,23 @@
+{
+    "mcpServers": {
+        "filesystem": {
+            "type": "stdio",
+            "command": "npx",
+            "args": [
+                "-y",
+                "@modelcontextprotocol/server-filesystem",
+                "C:\\Users\\mahil.kr\\Documents\\AIOS"
+            ]
+        },
+        "git": {
+            "type": "stdio",
+            "command": "py",
+            "args": [
+                "-m",
+                "mcp_server_git",
+                "--repository",
+                "C:\\Users\\mahil.kr\\Documents\\AIOS"
+            ]
+        }
+    }
+}
