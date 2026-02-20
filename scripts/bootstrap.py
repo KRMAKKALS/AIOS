@@ -13,6 +13,7 @@ Usage:
     python scripts/bootstrap.py                # Full setup (needs internet first time)
     python scripts/bootstrap.py --offline      # Install from cached wheels + models
     python scripts/bootstrap.py --verify       # Check system readiness
+    python scripts/bootstrap.py --cache-offline # Package for offline USB install
 """
 
 import os
@@ -22,6 +23,8 @@ import pathlib
 import platform
 import argparse
 import json
+import sqlite3
+import shutil
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 VENV_DIR = PROJECT_ROOT / ".venv"
@@ -36,17 +39,26 @@ def print_step(step_num, title):
 
 
 def get_pip():
-    """Return the path to pip inside the virtual environment."""
+    """Return the path to pip — prefers venv, falls back to system."""
     if platform.system() == "Windows":
-        return str(VENV_DIR / "Scripts" / "pip.exe")
-    return str(VENV_DIR / "bin" / "pip")
+        venv_pip = VENV_DIR / "Scripts" / "pip.exe"
+    else:
+        venv_pip = VENV_DIR / "bin" / "pip"
+    if venv_pip.exists():
+        return str(venv_pip)
+    # Fallback to system pip
+    return sys.executable.replace("python", "pip") if "python" in sys.executable else "pip"
 
 
 def get_python():
-    """Return the path to python inside the virtual environment."""
+    """Return the path to python — prefers venv, falls back to system."""
     if platform.system() == "Windows":
-        return str(VENV_DIR / "Scripts" / "python.exe")
-    return str(VENV_DIR / "bin" / "python")
+        venv_py = VENV_DIR / "Scripts" / "python.exe"
+    else:
+        venv_py = VENV_DIR / "bin" / "python"
+    if venv_py.exists():
+        return str(venv_py)
+    return sys.executable
 
 
 def step_1_create_venv():
@@ -81,9 +93,8 @@ def step_2_install_deps(offline: bool = False):
     subprocess.run([pip, "install", "--upgrade", "pip"], capture_output=True)
 
     if offline:
-        # Install from cached wheels (no internet)
-        if not WHEEL_CACHE.exists():
-            print("  [ERROR] Offline cache not found. Run with internet first to cache wheels.")
+        if not WHEEL_CACHE.exists() or not any(WHEEL_CACHE.iterdir()):
+            print("  [ERROR] Offline cache is empty. Run without --offline first to cache wheels.")
             return False
         print(f"  Installing from offline cache: {WHEEL_CACHE}")
         result = subprocess.run(
@@ -91,7 +102,6 @@ def step_2_install_deps(offline: bool = False):
             capture_output=True, text=True
         )
     else:
-        # Install from PyPI (internet)
         print("  Installing from PyPI...")
         result = subprocess.run(
             [pip, "install", "-r", req_file],
@@ -99,7 +109,6 @@ def step_2_install_deps(offline: bool = False):
         )
 
         if result.returncode == 0:
-            # Cache wheels for future offline installs
             print(f"  Caching wheels for offline use...")
             WHEEL_CACHE.mkdir(parents=True, exist_ok=True)
             subprocess.run(
@@ -109,12 +118,11 @@ def step_2_install_deps(offline: bool = False):
 
     if result.returncode != 0:
         print(f"  [WARNING] Some packages may have failed:")
-        # Print just the error lines, not the full output
         for line in result.stderr.split("\n"):
             if "error" in line.lower() or "failed" in line.lower():
                 print(f"    {line.strip()}")
         print("  Continuing anyway — some packages are optional.")
-        return True  # Don't fail on optional deps
+        return True
 
     print("  ✓ All dependencies installed")
     return True
@@ -125,12 +133,27 @@ def step_3_download_models(offline: bool = False):
     print_step(3, "Downloading AI Model Weights")
 
     if offline:
-        # Copy models from offline cache
         if not MODEL_CACHE.exists():
-            print("  [ERROR] Model cache not found. Run with internet first.")
-            return False
+            print("  [SKIP] No model cache found. Models must be downloaded with internet.")
+            return True
         print("  Restoring models from offline cache...")
-        # In production, this would copy from the USB/cache to the right paths
+        # Copy cached models to their correct paths
+        dl_script = PROJECT_ROOT / "scripts" / "download_models.py"
+        if dl_script.exists():
+            # Load MODELS dict from the download script
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("dl", str(dl_script))
+            dl = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(dl)
+            for key, model in dl.MODELS.items():
+                cache_dir = MODEL_CACHE / key
+                dest = PROJECT_ROOT / model["dest"]
+                if cache_dir.exists():
+                    for cached_file in cache_dir.iterdir():
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        if not dest.exists():
+                            shutil.copy2(cached_file, dest)
+                            print(f"    Restored: {model['name']}")
         print("  ✓ Models restored from cache")
         return True
 
@@ -142,64 +165,88 @@ def step_3_download_models(offline: bool = False):
         [python, dl_script, "--required-only"],
         cwd=str(PROJECT_ROOT)
     )
-
     return result.returncode == 0
 
 
 def step_4_init_databases():
-    """Initialize all SQLite databases used by AIOS."""
+    """Initialize all SQLite databases used by AIOS — directly, no subprocess."""
     print_step(4, "Initializing Databases")
 
-    dbs = {
-        "Knowledge Graph": PROJECT_ROOT / "layers" / "2_cognition" / "memory" / "knowledge.db",
-        "Experience Buffer": PROJECT_ROOT / "layers" / "5_evolution" / "experience.db",
-        "Performance Metrics": PROJECT_ROOT / "layers" / "5_evolution" / "metrics.db",
-        "Driver Cache": PROJECT_ROOT / "layers" / "3_hardware" / "driver_cache.db",
+    db_schemas = {
+        "Knowledge Graph": {
+            "path": PROJECT_ROOT / "layers" / "2_cognition" / "memory" / "knowledge.db",
+            "tables": [
+                """CREATE TABLE IF NOT EXISTS nodes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    type TEXT NOT NULL, label TEXT NOT NULL,
+                    properties TEXT DEFAULT '{}', confidence REAL DEFAULT 0.5,
+                    created_at REAL, last_accessed REAL
+                )""",
+                """CREATE TABLE IF NOT EXISTS edges (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    source_id INTEGER, target_id INTEGER,
+                    relation TEXT NOT NULL, weight REAL DEFAULT 1.0, created_at REAL
+                )""",
+                """CREATE TABLE IF NOT EXISTS patterns (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    trigger TEXT NOT NULL, action TEXT NOT NULL,
+                    frequency INTEGER DEFAULT 1, last_seen REAL, auto_approved INTEGER DEFAULT 0
+                )""",
+            ]
+        },
+        "Experience Buffer": {
+            "path": PROJECT_ROOT / "layers" / "5_evolution" / "experience.db",
+            "tables": [
+                """CREATE TABLE IF NOT EXISTS experiences (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    type TEXT NOT NULL, payload TEXT NOT NULL,
+                    reward REAL DEFAULT 0.0, used_in_training INTEGER DEFAULT 0,
+                    timestamp REAL NOT NULL
+                )""",
+            ]
+        },
+        "Performance Metrics": {
+            "path": PROJECT_ROOT / "layers" / "5_evolution" / "metrics.db",
+            "tables": [
+                """CREATE TABLE IF NOT EXISTS task_metrics (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    task_type TEXT, success INTEGER, duration_ms REAL,
+                    retries INTEGER DEFAULT 0, user_satisfaction TEXT DEFAULT 'unknown',
+                    confidence_before REAL, confidence_after REAL, timestamp REAL
+                )""",
+                """CREATE TABLE IF NOT EXISTS system_health (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    metric_name TEXT, value REAL, timestamp REAL
+                )""",
+            ]
+        },
+        "Driver Cache": {
+            "path": PROJECT_ROOT / "layers" / "3_hardware" / "driver_cache.db",
+            "tables": [
+                """CREATE TABLE IF NOT EXISTS drivers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    vid TEXT NOT NULL, pid TEXT NOT NULL,
+                    device_class TEXT, code TEXT NOT NULL,
+                    validated INTEGER DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )""",
+            ]
+        },
     }
 
-    for name, path in dbs.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if path.exists():
-            print(f"  [SKIP] {name} — already exists")
-        else:
-            # Importing the modules will auto-create the DBs
-            print(f"  [INIT] {name} at {path}")
+    for name, schema in db_schemas.items():
+        db_path = schema["path"]
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            conn = sqlite3.connect(str(db_path))
+            for table_sql in schema["tables"]:
+                conn.execute(table_sql)
+            conn.commit()
+            conn.close()
+            print(f"  [OK] {name} -> {db_path.relative_to(PROJECT_ROOT)}")
+        except Exception as e:
+            print(f"  [WARN] {name}: {e}")
 
-    # Trigger DB creation by running relevant init code
-    python = get_python()
-    init_script = f"""
-import sys, os, importlib.util
-ROOT = r"{PROJECT_ROOT}"
-
-def load(name, path):
-    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, path))
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-try:
-    kg = load("kg", "layers/2_cognition/memory/knowledge_graph.py")
-    kg.KnowledgeGraph()
-    print("  [OK] Knowledge Graph")
-except Exception as e:
-    print(f"  [WARN] Knowledge Graph: {{e}}")
-
-try:
-    eb = load("eb", "layers/5_evolution/experience_buffer.py")
-    eb.ExperienceBuffer()
-    print("  [OK] Experience Buffer")
-except Exception as e:
-    print(f"  [WARN] Experience Buffer: {{e}}")
-
-try:
-    sr = load("sr", "layers/5_evolution/self_reflection.py")
-    sr.SelfReflection()
-    print("  [OK] Performance Metrics")
-except Exception as e:
-    print(f"  [WARN] Performance Metrics: {{e}}")
-"""
-    subprocess.run([python, "-c", init_script], cwd=str(PROJECT_ROOT))
     print("  ✓ All databases initialized")
     return True
 
@@ -271,6 +318,7 @@ def step_6_verify():
         ("Knowledge Graph DB", "layers/2_cognition/memory/knowledge.db"),
         ("Experience Buffer DB", "layers/5_evolution/experience.db"),
         ("Metrics DB", "layers/5_evolution/metrics.db"),
+        ("Driver Cache DB", "layers/3_hardware/driver_cache.db"),
     ]:
         exists = (PROJECT_ROOT / db_path).exists()
         checks.append((db_name, exists, "Ready" if exists else "Missing"))
@@ -299,27 +347,55 @@ def cache_for_offline():
     cache_dir = PROJECT_ROOT / "offline_cache"
     cache_dir.mkdir(exist_ok=True)
 
-    # Cache pip wheels
+    # Cache pip wheels — use system pip since venv may not exist
     print("  Caching Python wheels...")
+    WHEEL_CACHE.mkdir(parents=True, exist_ok=True)
     pip = get_pip()
-    subprocess.run([pip, "download", "-r",
-                    str(PROJECT_ROOT / "requirements.txt"),
-                    "-d", str(WHEEL_CACHE)], capture_output=True)
+    req_file = str(PROJECT_ROOT / "requirements.txt")
+    result = subprocess.run(
+        [sys.executable, "-m", "pip", "download", "-r", req_file, "-d", str(WHEEL_CACHE)],
+        capture_output=True, text=True
+    )
+    if result.returncode != 0:
+        print(f"  [WARNING] Some wheels failed to cache (may need internet):")
+        for line in result.stderr.split("\n"):
+            if "error" in line.lower():
+                print(f"    {line.strip()}")
+    else:
+        wheel_count = len(list(WHEEL_CACHE.glob("*")))
+        print(f"  ✓ {wheel_count} wheel packages cached")
 
     # Copy model files to cache
     print("  Caching model weights...")
-    import scripts.download_models as dm
-    for key, model in dm.MODELS.items():
-        src = PROJECT_ROOT / model["dest"]
-        if src.exists():
-            dst = MODEL_CACHE / key / src.name
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            if not dst.exists():
-                import shutil
-                shutil.copy2(src, dst)
-                print(f"    Cached: {model['name']}")
+    MODEL_CACHE.mkdir(parents=True, exist_ok=True)
+    dl_script = PROJECT_ROOT / "scripts" / "download_models.py"
+    if dl_script.exists():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("dl", str(dl_script))
+        dl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dl)
+        cached_count = 0
+        for key, model in dl.MODELS.items():
+            src = PROJECT_ROOT / model["dest"]
+            if src.exists():
+                dst = MODEL_CACHE / key / src.name
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if not dst.exists():
+                    shutil.copy2(src, dst)
+                    print(f"    Cached: {model['name']}")
+                    cached_count += 1
+                else:
+                    print(f"    [SKIP] {model['name']} — already cached")
+            else:
+                print(f"    [MISS] {model['name']} — not downloaded, skipping")
+        print(f"  ✓ {cached_count} models cached")
+    else:
+        print("  [WARN] download_models.py not found")
 
-    print("  ✓ Offline package ready at: offline_cache/")
+    # Summary
+    total_size = sum(f.stat().st_size for f in cache_dir.rglob("*") if f.is_file())
+    print(f"\n  ✓ Offline package ready at: offline_cache/")
+    print(f"    Total cache size: {total_size / 1e9:.2f} GB")
     print("  Copy this folder to your USB for offline installation.")
 
 

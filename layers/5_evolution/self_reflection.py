@@ -6,7 +6,7 @@ import pathlib
 
 logger = logging.getLogger("aios.evolution.self_reflection")
 
-BASE = pathlib.Path(__file__).resolve().parents[3]
+BASE = pathlib.Path(__file__).resolve().parents[2]
 METRICS_DB = BASE / "layers" / "5_evolution" / "metrics.db"
 
 

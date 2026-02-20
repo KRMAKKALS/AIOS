@@ -7,7 +7,7 @@ import pathlib
 
 logger = logging.getLogger("aios.evolution.experience_buffer")
 
-BASE = pathlib.Path(__file__).resolve().parents[3]
+BASE = pathlib.Path(__file__).resolve().parents[2]
 DB_PATH = BASE / "layers" / "5_evolution" / "experience.db"
 
 
